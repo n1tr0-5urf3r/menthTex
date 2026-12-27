@@ -986,9 +986,12 @@ async fn lookup_doi(
     let normalized_doi = normalize_doi_input(&request.doi)
         .ok_or_else(|| ApiError::bad_request("Please enter a valid DOI or DOI URL."))
         .map_err(|error| error.into_response())?;
-    let retrieved_input = fetch_bibtex_for_doi(&state.http_client, &normalized_doi)
+    let mut retrieved_input = fetch_bibtex_for_doi(&state.http_client, &normalized_doi)
         .await
         .map_err(|error| error.into_response())?;
+    if request.keep_doi {
+        retrieved_input = ensure_doi_field(&retrieved_input, &normalized_doi);
+    }
     let mut response = format_bibtex_input(
         &state,
         &retrieved_input,
@@ -1049,9 +1052,12 @@ async fn lookup_pdf(
     let metadata = metadata_result.map_err(|error| error.into_response())?;
 
     let response = if let Some(doi) = metadata.doi.clone() {
-        let retrieved_input = fetch_bibtex_for_doi(&state.http_client, &doi)
+        let mut retrieved_input = fetch_bibtex_for_doi(&state.http_client, &doi)
             .await
             .map_err(|error| error.into_response())?;
+        if upload.keep_doi {
+            retrieved_input = ensure_doi_field(&retrieved_input, &doi);
+        }
         let mut response = format_bibtex_input(
             &state,
             &retrieved_input,
@@ -1879,6 +1885,37 @@ async fn fetch_bibtex_for_doi(client: &Client, doi: &str) -> Result<String, ApiE
     response.text().await.map_err(|error| {
         ApiError::bad_gateway(format!("Failed to read DOI lookup response: {error}"))
     })
+}
+
+/// Adds the looked-up DOI to a retrieved entry whose registry omitted it, so that
+/// "Keep DOI" holds for every DOI lookup. The field goes into the source text
+/// rather than the formatted output, so it also survives for entries the
+/// formatter leaves untouched and when the retrieved input is formatted again.
+/// Unparseable input is returned as is; the formatter reports the error.
+fn ensure_doi_field(source: &str, doi: &str) -> String {
+    let Ok(entries) = parse_bibtex_document(source) else {
+        return source.to_string();
+    };
+    let Some(entry) = entries.iter().find(|entry| {
+        !["string", "comment", "preamble"]
+            .iter()
+            .any(|special| entry.entry_type.eq_ignore_ascii_case(special))
+    }) else {
+        return source.to_string();
+    };
+    let has_doi = entry
+        .fields
+        .get("doi")
+        .is_some_and(|value| !strip_wrapping(value).is_empty());
+    if has_doi {
+        return source.to_string();
+    }
+
+    // The raw text always ends with the entry's one-byte closing delimiter.
+    let (body, close) = entry.raw_text.split_at(entry.raw_text.len() - 1);
+    let body = body.trim_end().trim_end_matches(',');
+    let with_doi = format!("{body},\n  doi = {{{doi}}}\n{close}");
+    source.replacen(&entry.raw_text, &with_doi, 1)
 }
 
 async fn fetch_bibtex_for_rfc(client: &Client, rfc_number: &str) -> Result<String, ApiError> {
@@ -3145,10 +3182,10 @@ impl ApiError {
 mod tests {
     use super::{
         PdfMetadataCandidate, build_partial_bibtex_from_pdf_metadata, build_repaired_rfc_bibtex,
-        extract_front_matter_metadata, extract_primary_rfc_entry, filename_to_title_hint,
-        normalize_doi_input, normalize_rfc_input, oidc_claim_group_values,
-        oidc_claim_has_allowed_group, parse_allowed_groups, parse_rfc_editor_metadata_from_text,
-        search_doi_in_text,
+        ensure_doi_field, extract_front_matter_metadata, extract_primary_rfc_entry,
+        filename_to_title_hint, normalize_doi_input, normalize_rfc_input, oidc_claim_group_values,
+        oidc_claim_has_allowed_group, parse_allowed_groups, parse_bibtex_document,
+        parse_rfc_editor_metadata_from_text, search_doi_in_text,
     };
     use serde_json::json;
 
@@ -3171,6 +3208,35 @@ mod tests {
             Some("10.17487/RFC1034")
         );
         assert_eq!(normalize_doi_input("not-a-doi"), None);
+    }
+
+    #[test]
+    fn adds_looked_up_doi_when_retrieved_entry_lacks_one() {
+        for source in [
+            "@article{a, title={T, with comma}, year={2024} }",
+            "@article{a,\n  title = {T, with comma},\n  year = 2024,\n}\n",
+            "@article(a, title={T, with comma}, year={2024})",
+            "@article{a, title={T, with comma}, year={2024}, doi={}}",
+        ] {
+            let result = ensure_doi_field(source, "10.1000/xyz");
+            let entries = parse_bibtex_document(&result).unwrap();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].fields["doi"], "{10.1000/xyz}");
+            assert_eq!(entries[0].fields["title"], "{T, with comma}");
+            assert!(entries[0].fields["year"].contains("2024"));
+        }
+    }
+
+    #[test]
+    fn leaves_retrieved_entry_alone_when_doi_exists_or_input_is_unusable() {
+        for source in [
+            "@article{a, title={T}, DOI={10.1000/other}}",
+            "@string{X = {Long Name}}",
+            "@article{a, title={T}",
+            "not bibtex",
+        ] {
+            assert_eq!(ensure_doi_field(source, "10.1000/xyz"), source);
+        }
     }
 
     #[test]

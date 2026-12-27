@@ -27,6 +27,7 @@ const FORMAT_CONTRACT = [
   'RFC entries are emitted as @techreport with series, number, institution, type, author, title, pagetotal, year, and month.',
   'All other fields such as abstract, keywords, doi, url, publisher, and howpublished are removed from supported entries unless Keep DOI is enabled.',
   'DOI lookup accepts plain DOIs and DOI URLs, retrieves BibTeX metadata, and formats the result with the same rules as pasted input.',
+  'With Keep DOI enabled, a DOI lookup also adds the DOI to the entry when the retrieved metadata does not contain it.',
   'RFC lookup accepts values like RFC1034 or 1034, retrieves Datatracker BibTeX, repairs legacy gaps from RFC Editor metadata when needed, and formats the result as an RFC @techreport.',
   '@string and @comment entries pass through unchanged and are excluded from the diff view.',
 ]

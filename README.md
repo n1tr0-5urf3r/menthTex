@@ -161,6 +161,10 @@ removed field so nothing disappears quietly.
 Key rewriting defaults to **on**. Turn it off in the formatting options when the
 entries are already referenced by `\cite{...}` somewhere.
 
+DOIs are dropped by default. Enable **Keep DOI** in the formatting options (or
+send `keep_doi: true`) to retain them; a DOI lookup, or a PDF resolved through
+its DOI, then also adds the DOI when the retrieved BibTeX does not contain one.
+
 ## Shared venue abbreviations
 
 `conferences.bib` is not sample data — it is live application state, and the

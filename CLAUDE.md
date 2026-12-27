@@ -148,6 +148,11 @@ Public formatter workflows are paste/uploaded BibTeX, DOI lookup, RFC lookup,
 and PDF metadata lookup. DOI requests fetch BibTeX from `doi.org`; RFC requests
 use Datatracker and may repair incomplete records from RFC Editor metadata.
 
+`keep_doi` defaults to false. When true, the formatter retains an existing `doi`
+field, and DOI lookups (including PDFs resolved through a DOI) first insert the
+looked-up DOI into the retrieved BibTeX if it is missing (`ensure_doi_field`).
+Workspace formatting always uses `keep_doi: false`.
+
 ## Authentication and API boundaries
 
 Authentication is optional and may expose GitLab OAuth, Authentik OIDC, or
